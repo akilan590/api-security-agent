@@ -18,11 +18,6 @@ public class JwtAuthenticationFilter
     @Autowired
     private JwtUtil jwtUtil;
 
-    @Autowired
-    private ApiKeyService apiKeyService;
-
-    // these paths are allowed without
-    // API key or JWT token
     private static final List<String> PUBLIC_PATHS
             = List.of(
             "/auth/login",
@@ -36,12 +31,10 @@ public class JwtAuthenticationFilter
             FilterChain filterChain)
             throws ServletException, IOException {
 
-        String path = request.getRequestURI();
+        String path = request.getRequestURI().substring(request.getContextPath().length());
 
-        // Step 1 - check if path is public
         // if yes skip all checks
-        boolean isPublic = PUBLIC_PATHS.stream()
-                .anyMatch(path::startsWith);
+        boolean isPublic = PUBLIC_PATHS.contains(path);
 
         if (isPublic) {
             System.out.println(
@@ -51,26 +44,6 @@ public class JwtAuthenticationFilter
             return;
         }
 
-        // Step 2 - check API key
-        String apiKey = request
-                .getHeader("X-API-KEY");
-
-        if (!apiKeyService.isValid(apiKey)) {
-            response.setStatus(401);
-            response.setContentType(
-                    "application/json");
-            response.getWriter().write(
-                    "{\"status\": 401," +
-                            "\"message\": " +
-                            "\"Invalid or missing API Key\"}"
-            );
-            System.out.println(
-                    "BLOCKED: Invalid API key"
-                            + " for path: " + path);
-            return;
-        }
-
-        // Step 3 - check JWT token
         String authHeader = request
                 .getHeader("Authorization");
 
@@ -89,10 +62,9 @@ public class JwtAuthenticationFilter
             return;
         }
 
-        // Step 4 - extract and validate token
         String token = authHeader.substring(7);
 
-        if (!jwtUtil.validateToken(token)) {
+        if (token.isBlank() || !jwtUtil.validateToken(token)) {
             response.setStatus(401);
             response.setContentType(
                     "application/json");
@@ -106,7 +78,6 @@ public class JwtAuthenticationFilter
             return;
         }
 
-        // Step 5 - all checks passed
         String username =
                 jwtUtil.extractUsername(token);
         System.out.println(

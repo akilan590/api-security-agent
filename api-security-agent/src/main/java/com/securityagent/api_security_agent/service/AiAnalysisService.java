@@ -23,7 +23,12 @@ public class AiAnalysisService {
             String ip) {
 
         AiAnalysisLog log = new AiAnalysisLog();
-        log.setInput(input);
+        // Inspect the full input, but keep the audit excerpt within its database column.
+        String excerpt = input;
+        if (input != null && input.codePointCount(0, input.length()) > 1000) {
+            excerpt = input.substring(0, input.offsetByCodePoints(0, 1000));
+        }
+        log.setInput(excerpt);
         log.setRuleResult(ruleResult);
         log.setAiResult(aiResult);
         log.setFinalDecision(finalDecision);
