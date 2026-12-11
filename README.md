@@ -44,9 +44,8 @@ This project is similar to a **mini Web Application Firewall (WAF)** like Cloudf
 | 🔍 XSS Detection | Blocks Cross-Site Scripting attacks |
 | 🚦 Rate Limiting | Limits 100 requests per minute per IP |
 | 🔐 JWT Authentication | Token based authentication for all endpoints |
-| 🗝️ API Key Validation | Extra layer of access control |
 | 📊 Attack Logging | All attacks stored in PostgreSQL |
-| 🤖 Spring AI Integration | AI powered detection using Ollama + llama3 |
+| 🤖 Spring AI Integration | AI powered detection using Ollama + qwen3.5:4b |
 | 📈 Analytics Dashboard | Real time attack statistics API |
 | 🖥️ Frontend Dashboard | Dark themed UI showing attack logs |
 | 🐳 Docker Support | One command deployment |
@@ -79,7 +78,6 @@ This project is similar to a **mini Web Application Firewall (WAF)** like Cloudf
 │                         │                               │
 │  ┌──────────────────────▼──────────────────────────┐   │
 │  │  3. JwtAuthenticationFilter                     │   │
-│  │     ├── Valid API Key? No → 401                 │   │
 │  │     └── Valid JWT Token? No → 401               │   │
 │  └──────────────────────┬──────────────────────────┘   │
 └─────────────────────────┼───────────────────────────────┘
@@ -105,7 +103,7 @@ Rule Based Check (fast)
       │
       ▼
 AI Analysis (smart)
-  Sending to llama3 model via Ollama...
+  Sending to qwen3.5:4b model via Ollama...
   AI thinks: "1=1 always true = SQL bypass"
   Result: SQL_INJECTION
       │
@@ -123,7 +121,7 @@ BLOCKED → 403 + logged to database
 ├─────────────────────────────────────┤
 │          Middleware Layer           │  ← Request interception
 ├─────────────────────────────────────┤
-│          Security Layer             │  ← JWT + API Key auth
+│          Security Layer             │  ← JWT authentication
 ├─────────────────────────────────────┤
 │          Service Layer              │  ← Business logic
 ├─────────────────────────────────────┤
@@ -146,7 +144,7 @@ BLOCKED → 403 + logged to database
 | Database | PostgreSQL | 16 |
 | ORM | Spring Data JPA | 3.3.2 |
 | AI Framework | Spring AI | 1.0.0-M6 |
-| AI Model | Ollama llama3 | Latest |
+| AI Model | Ollama qwen3.5:4b | Latest |
 | Build Tool | Maven | 3.9.6 |
 | Containerization | Docker + Compose | Latest |
 | Utility | Lombok | Latest |
@@ -184,7 +182,6 @@ api-security-agent/
 │   │
 │   ├── security/
 │   │   ├── JwtUtil.java                 # JWT generation and validation
-│   │   ├── ApiKeyService.java           # API key validation
 │   │   └── JwtAuthenticationFilter.java # JWT filter
 │   │
 │   ├── service/
@@ -215,7 +212,6 @@ api-security-agent/
 │   └── script.js                        # API calls
 │
 ├── Dockerfile                           # Docker build instructions
-├── docker-compose.yml                   # Multi container setup
 ├── .dockerignore                        # Docker ignore list
 └── pom.xml                              # Maven dependencies
 ```
@@ -228,17 +224,16 @@ api-security-agent/
 
 **Prerequisites:**
 - Docker Desktop installed and running
+- PostgreSQL and Ollama running on the host and reachable from Docker Desktop
+- Set `DB_PASSWORD` in a local `.env` file beside `compose.yaml` or in your shell environment. Direct Spring Boot runs use the shell environment.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/api-security-agent.git
-cd api-security-agent/api-security-agent
-
-# Start everything with one command
-docker-compose up --build
+# From the repository root (the folder containing compose.yaml)
+docker compose up
 ```
 
-That is it! Both the app and database start automatically.
+Compose builds the backend image on first use and publishes the API on localhost:8080.
+It mounts your application properties read-only and uses Docker Desktop's host address for PostgreSQL and Ollama.
 
 ---
 
@@ -258,7 +253,7 @@ CREATE DATABASE security_agent;
 ```properties
 spring.datasource.url=jdbc:postgresql://localhost:5432/security_agent
 spring.datasource.username=postgres
-spring.datasource.password=yourpassword
+spring.datasource.password=${DB_PASSWORD}
 ```
 
 **Step 3 — Run the app**
@@ -275,9 +270,9 @@ mvn spring-boot:run
 https://ollama.com/download
 ```
 
-**Step 2 — Download llama3 model**
+**Step 2 — Download qwen3.5:4b model**
 ```bash
-ollama pull llama3
+ollama pull qwen3.5:4b
 ```
 
 **Step 3 — Ollama starts automatically**
@@ -288,19 +283,20 @@ ollama list
 
 **Step 4 — Run the app**
 ```bash
-docker-compose up --build
+docker compose up
 ```
 
 ---
 
 ## 🔑 Authentication
 
-All protected endpoints require two headers:
+Protected endpoints require a bearer token:
 
 ```
-X-API-KEY: myApiKey123
 Authorization: Bearer <your-jwt-token>
 ```
+
+Tokens expire 30 seconds after login. By default each server process generates a signing key at startup. To share sessions across server instances, supply the same backend environment variable `JWT_SIGNING_KEY` with a Base64-encoded random key of at least 32 bytes.
 
 **Get your token:**
 
@@ -379,7 +375,7 @@ $token = "your-token-here"
 for ($i = 1; $i -le 110; $i++) {
     try {
         $r = Invoke-WebRequest -Uri "http://localhost:8080/api/test" `
-            -Headers @{"X-API-KEY"="myApiKey123";"Authorization"="Bearer $token"}
+            -Headers @{"Authorization"="Bearer $token"}
         Write-Host "Request $i : 200 OK"
     } catch {
         Write-Host "Request $i : 429 BLOCKED"
@@ -419,7 +415,7 @@ GET http://localhost:8080/threat/stats
 | XSS Attack | Pattern matching + AI | 403 Forbidden |
 | Brute Force | Rate limiting | 429 Too Many Requests |
 | DDoS | Rate limiting per IP | 429 Too Many Requests |
-| Unauthorized Access | API Key check | 401 Unauthorized |
+| Unauthorized Access | JWT authentication | 401 Unauthorized |
 | Token Tampering | JWT signature check | 401 Unauthorized |
 | Unknown Attacks | AI analysis | 403 Forbidden |
 
@@ -428,29 +424,23 @@ GET http://localhost:8080/threat/stats
 ## 🐳 Docker Commands
 
 ```bash
-# Start everything
-docker-compose up --build
+# Start the backend
+docker compose up
 
 # Start in background
-docker-compose up --build -d
+docker compose up -d
 
-# Stop everything
-docker-compose down
+# Stop the backend
+docker compose down
 
 # View running containers
 docker ps
 
 # View app logs
-docker logs security_agent_app
-
-# View database logs
-docker logs security_agent_db
+docker compose logs -f api
 
 # Rebuild after code changes
-docker-compose up --build
-
-# Remove everything including database data
-docker-compose down -v
+docker compose up --build
 ```
 
 ---
@@ -515,7 +505,7 @@ timestamp       TIMESTAMP
 | `server.port` | 8080 | Server port |
 | `spring.datasource.url` | localhost:5432 | Database URL |
 | `spring.ai.ollama.base-url` | localhost:11434 | Ollama URL |
-| `spring.ai.ollama.chat.model` | llama3 | AI model |
+| `spring.ai.ollama.chat.options.model` | qwen3.5:4b | AI model |
 
 ---
 

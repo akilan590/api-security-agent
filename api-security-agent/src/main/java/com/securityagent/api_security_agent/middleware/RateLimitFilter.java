@@ -1,10 +1,12 @@
 package com.securityagent.api_security_agent.middleware;
 
+import com.securityagent.api_security_agent.service.ThreatService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.dao.DataAccessException;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -15,6 +17,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
+
+    private final ThreatService threatService;
+
+    public RateLimitFilter(ThreatService threatService) {
+        this.threatService = threatService;
+    }
 
     // stores how many requests each IP has sent
     // ConcurrentHashMap is thread safe
@@ -77,6 +85,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         // Step 5 - block if too many requests
         if (count > MAX_REQUESTS) {
+            // Record the threshold crossing once per IP window to bound database writes.
+            if (count == MAX_REQUESTS + 1) {
+                try {
+                    threatService.logThreat(ip, request.getRequestURI(), "RATE_LIMIT_EXCEEDED");
+                } catch (DataAccessException error) {
+                    logger.warn("Could not persist rate-limit event", error);
+                }
+            }
             response.setStatus(429);
             response.setContentType("application/json");
             response.getWriter().write(

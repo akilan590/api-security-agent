@@ -1,0 +1,13 @@
+services:
+  api:
+    build: ./api-security-agent
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the project .env file or environment}
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/config/application.properties
+    volumes:
+      - type: bind
+        source: ./api-security-agent/src/main/resources/application.properties
+        target: /config/application.properties
+        read_only: true

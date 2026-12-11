@@ -6,10 +6,16 @@ import com.securityagent.api_security_agent.service.AuthService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Void> authError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).build();
+    }
 
     @Autowired
     private AuthService authService;

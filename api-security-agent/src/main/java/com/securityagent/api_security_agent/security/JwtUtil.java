@@ -2,40 +2,40 @@ package com.securityagent.api_security_agent.security;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.security.Key;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
+import java.util.Base64;
 
 @Component
 public class JwtUtil {
 
-    // secret key used to sign tokens
-    // must be at least 32 characters
-    private static final String SECRET =
-            "mySuperSecretKeyForJWTSigning12345";
+    private final Key signingKey;
 
-    // token expires after 24 hours
-    private static final long EXPIRATION =
-            24 * 60 * 60 * 1000;
+    private static final Duration TOKEN_LIFETIME = Duration.ofSeconds(30);
 
-    // generate signing key from secret
-    private Key getSigningKey() {
-        return Keys.hmacShaKeyFor(SECRET.getBytes());
+    public JwtUtil(@Value("${JWT_SIGNING_KEY:}") String configuredKey) {
+        signingKey = configuredKey.isEmpty()
+                ? Keys.secretKeyFor(SignatureAlgorithm.HS256)
+                : Keys.hmacShaKeyFor(Base64.getDecoder().decode(configuredKey));
     }
 
     // generates JWT token for a username
     public String generateToken(String username) {
+        Instant issuedAt = Instant.now();
         return Jwts.builder()
                 // set username as subject
                 .setSubject(username)
                 // set issue time
-                .setIssuedAt(new Date())
+                .setIssuedAt(Date.from(issuedAt))
                 // set expiry time
-                .setExpiration(new Date(
-                        System.currentTimeMillis() + EXPIRATION))
+                .setExpiration(Date.from(issuedAt.plus(TOKEN_LIFETIME)))
                 // sign with secret key
-                .signWith(getSigningKey(),
+                .signWith(signingKey,
                         SignatureAlgorithm.HS256)
                 .compact();
     }
@@ -43,7 +43,7 @@ public class JwtUtil {
     // extracts username from token
     public String extractUsername(String token) {
         return Jwts.parserBuilder()
-                .setSigningKey(getSigningKey())
+                .setSigningKey(signingKey)
                 .build()
                 .parseClaimsJws(token)
                 .getBody()
@@ -54,7 +54,7 @@ public class JwtUtil {
     public boolean validateToken(String token) {
         try {
             Jwts.parserBuilder()
-                    .setSigningKey(getSigningKey())
+                    .setSigningKey(signingKey)
                     .build()
                     .parseClaimsJws(token);
             return true;
